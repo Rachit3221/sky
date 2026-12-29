@@ -6,17 +6,31 @@ let room = null, racing = false, done = false, ping = 0, lastSend = 0, sentN = 0
 let name = ''; try { name = localStorage.getItem('skyloop-name') || ''; } catch {}
 
 document.head.insertAdjacentHTML('beforeend', `<style>
-#mp,#mpb{position:fixed;z-index:60;color:#dff3ff;font:14px/1.5 ui-monospace,monospace;letter-spacing:.06em}
-#mp{inset:0;display:none;overflow:auto;padding:24px 16px;background:rgba(4,12,24,.82)}
-#mp>div{max-width:420px;margin:auto;display:grid;gap:10px;animation:mpin .25s}@keyframes mpin{from{opacity:0;transform:translateY(8px)}}
-#mp h2{margin:0;letter-spacing:.3em;color:#ffb23c}
-#mp button,#mpb button,#mp input,#mp select{font:inherit;color:inherit;background:#0c2038;border:1px solid #2f6f99;padding:10px 14px}
-#mp button:hover:not(:disabled){border-color:#ffb23c}#mp button:disabled{opacity:.4}
-#mpb{display:none;left:50%;top:90px;transform:translateX(-50%);min-width:200px;background:rgba(4,12,24,.6);padding:6px 10px;font-size:12px;text-align:center}
-#mpb button{padding:2px 8px}</style>`);
+#mp,#mpb{position:fixed;z-index:60;color:#eef4ff;font-family:"Saira Condensed","Arial Narrow",sans-serif;text-transform:uppercase;text-shadow:0 2px 8px #000b}
+#mp{inset:0;display:none;overflow:auto;padding:max(8vh,20px) 6vw 32px;background:linear-gradient(90deg,#000d 0,#0008 35%,#0000 68%),linear-gradient(0deg,#000a,#0000 30%)}
+#mp>div{width:min(420px,100%);display:flex;flex-direction:column;gap:4px;animation:mpin .35s ease-out}
+@keyframes mpin{from{opacity:0;transform:translateX(-18px)}}
+#mp .k{font-size:14px;letter-spacing:.55em;color:#f2a93b;font-weight:600}
+#mp h1{font-size:clamp(40px,min(7vw,11vh),92px);font-weight:800;font-style:italic;line-height:.95;margin:0 0 18px;overflow-wrap:anywhere}
+#mp button{display:flex;justify-content:space-between;align-items:baseline;background:none;border:0;border-left:3px solid transparent;border-radius:0;padding:5px 0 5px 16px;font:600 clamp(18px,3.4vh,27px)/1.2 "Saira Condensed","Arial Narrow",sans-serif;text-transform:uppercase;text-align:left;transition:padding .15s}
+#mp button:hover:not(:disabled),#mp button:focus-visible{outline:0;border-color:#f2a93b;padding-left:26px;background:linear-gradient(90deg,#f2a93b2e,#0000 80%)}
+#mp button:disabled{color:#666d76;cursor:default}
+#mp input,#mp select{font:600 20px "Saira Condensed",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#eef4ff;background:#07101ecc;border:0;border-bottom:2px solid #fff3;padding:8px 16px;margin:4px 0;outline:0}
+#mp input:focus,#mp select:focus{border-color:#f2a93b}
+#mp .row{background:#07101ecc;border-left:3px solid currentColor;padding:5px 14px;font-size:18px;letter-spacing:.08em}
+#mp .info{font-size:14px;letter-spacing:.14em;color:#cfd4da;margin:6px 0}
+#mp .info:empty{display:none}
+#mpb{display:none;left:50%;top:90px;transform:translateX(-50%);min-width:220px;background:#07101ecc;border-top:2px solid #f2a93b;padding:6px 14px;font-size:15px;letter-spacing:.08em;text-align:center}
+#mpb button{padding:0 10px;font-size:13px;text-transform:uppercase}</style>`);
 document.body.insertAdjacentHTML('beforeend', '<div id="mp"><div></div></div><div id="mpb"><div></div><button>Leave race</button></div>');
 const ui = document.querySelector('#mp'), box = ui.firstChild, board = document.querySelector('#mpb');
-ui.addEventListener('keydown', e => e.stopPropagation());
+ui.addEventListener('keydown', e => {
+  e.stopPropagation();
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!step || e.target.tagName === 'SELECT') return;
+  const list = [...box.querySelectorAll('button:not(:disabled),input,select')], i = list.indexOf(document.activeElement);
+  e.preventDefault(); list[(i + step + list.length) % list.length]?.focus();
+});
 const color = id => COLORS[Math.max(0, [...room.players].map(p => p.id).sort().indexOf(id))];
 const result = p => p.time != null ? p.time.toFixed(2) + ' s' : p.out ? 'DNF' : `${p.ring}/${room.total}`;
 
@@ -25,9 +39,9 @@ function panel(html, actions = {}) {
   box.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { G.initAudio(); G.beep(520, .09, 'square'); actions[b.dataset.a](); });
 }
 function menu() {
-  panel(`<h2>MULTIPLAYER</h2><input id="mpn" maxlength="14" placeholder="Callsign">
+  panel(`<div class="k">FIGHTER TRIALS</div><h1>MULTIPLAYER</h1><input id="mpn" maxlength="14" placeholder="Callsign">
     <button data-a="create">Create room</button><input id="mpc" maxlength="5" placeholder="Room code">
-    <button data-a="join">Join room</button><button data-a="quick">Quick match</button><button data-a="back">Back</button><div>${note}</div>`,
+    <button data-a="join">Join room</button><button data-a="quick">Quick match</button><button data-a="back">Back</button><div class="info">${note}</div>`,
     { create: () => enter('create'), join: () => enter('join'), quick: () => enter('quick'), back: () => { sock.disconnect(); ui.style.display = 'none'; G.toMain(); } });
   box.querySelector('#mpn').value = name;
 }
@@ -38,18 +52,18 @@ function enter(ev) {
 function leave() { sock.emit('leave'); end(); room = null; note = ''; menu(); }
 function lobby() {
   const host = room.host === sock.id, others = room.players.filter(p => p.id !== room.host);
-  panel(`<h2>ROOM ${room.code}</h2><div>${room.players.length}/8 pilots · Race · ${room.open ? 'public' : 'private'}</div>
-    ${room.players.map(p => `<div style="color:${color(p.id)}">● ${p.name}${p.id === sock.id ? ' (you)' : ''} · ${p.id === room.host ? 'HOST' : p.ready ? 'READY' : 'not ready'}</div>`).join('')}
+  panel(`<div class="k">ROOM CODE</div><h1>${room.code}</h1><div class="info">${room.players.length}/8 pilots · Race · ${room.open ? 'public' : 'private'}</div>
+    ${room.players.map(p => `<div class="row" style="color:${color(p.id)}">${p.name}${p.id === sock.id ? ' (you)' : ''} · ${p.id === room.host ? 'HOST' : p.ready ? 'READY' : 'not ready'}</div>`).join('')}
     <select id="mpm" ${host ? '' : 'disabled'}>${room.maps.map((m, i) => `<option value="${i}" ${i === room.map ? 'selected' : ''}>${m}</option>`).join('')}</select>
     ${host ? `<button data-a="start" ${others.length && others.every(p => p.ready) ? '' : 'disabled'}>Start match</button>` : '<button data-a="ready">Ready / Unready</button>'}
-    <button data-a="leave">Leave room</button><div>${note}</div>`,
+    <button data-a="leave">Leave room</button><div class="info">${note}</div>`,
     { start: () => sock.emit('start', {}, r => { note = r.error; lobby(); }), ready: () => sock.emit('ready'), leave });
   box.querySelector('#mpm').onchange = e => sock.emit('map', { map: +e.target.value });
 }
 function results() {
   const w = room.players[0];
-  panel(`<h2>${w.time != null ? w.name + ' WINS' : 'NO FINISHERS'}</h2>
-    ${room.players.map((p, i) => `<div style="color:${color(p.id)}">${i + 1}. ${p.name} · ${result(p)} · ${p.ring} rings</div>`).join('')}
+  panel(`<div class="k">RACE RESULTS</div><h1>${w.time != null ? w.name + ' WINS' : 'NO FINISHERS'}</h1>
+    ${room.players.map((p, i) => `<div class="row" style="color:${color(p.id)}">${i + 1}. ${p.name} · ${result(p)} · ${p.ring} rings</div>`).join('')}
     <button data-a="again">Rematch (back to lobby)</button><button data-a="leave">Leave room</button>`,
     { again: () => sock.emit('lobby'), leave });
 }
